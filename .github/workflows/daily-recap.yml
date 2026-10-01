@@ -1,0 +1,70 @@
+name: Daily meeting recap
+
+on:
+  schedule:
+    # GitHub cron is UTC. Brazil has no DST, so BRT = UTC-3 all year.
+    # Daily starts 09:30 BRT; this runs 60 min later = 10:30 BRT = 13:30 UTC, Monday to Friday.
+    - cron: "30 13 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only generate a preview (artifact), do not send the email"
+        type: boolean
+        default: true
+      lookback_hours:
+        description: "How many hours back to look for transcripts"
+        default: "12"
+
+concurrency:
+  group: daily-recap
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  recap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Build and send recap
+        env:
+          # Secrets
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Variables (Settings > Secrets and variables > Actions > Variables)
+          TENANT_ID: ${{ vars.TENANT_ID }}
+          CLIENT_ID: ${{ vars.CLIENT_ID }}
+          ORGANIZER_ID: ${{ vars.ORGANIZER_ID }}
+          SENDER_UPN: ${{ vars.SENDER_UPN }}
+          MEETING_ID: ${{ vars.MEETING_ID }}
+          MEETING_JOIN_URL: ${{ vars.MEETING_JOIN_URL }}
+          RECIPIENTS: ${{ vars.RECIPIENTS }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_ENDPOINT: ${{ vars.GEMINI_ENDPOINT }}
+          OUTPUT_LANGUAGE: ${{ vars.OUTPUT_LANGUAGE }}
+          LABELS_LANG: ${{ vars.LABELS_LANG }}
+          ATTACH_TRANSCRIPT: ${{ vars.ATTACH_TRANSCRIPT }}
+          # Run options
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+          LOOKBACK_HOURS: ${{ inputs.lookback_hours || '12' }}
+        run: python notetaker.py
+
+      - name: Upload preview (dry run)
+        if: always() && hashFiles('recap_preview.html') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: recap-preview
+          path: |
+            recap_preview.html
+            recap_preview.json
+          retention-days: 3

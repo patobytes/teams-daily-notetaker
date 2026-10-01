@@ -1,0 +1,83 @@
+# Daily meeting notetaker
+
+Teams transcript → Gemini → per-participant recap emailed to everyone, every weekday.
+
+## 1. Entra app registration
+
+1. **App registrations → New registration**: name `Daily Notetaker`, single tenant.
+2. **Certificates & secrets → New client secret**. Copy the value.
+3. **API permissions → Microsoft Graph → Application permissions**:
+   - `OnlineMeetings.Read.All`
+   - `OnlineMeetingTranscript.Read.All`
+4. **Grant admin consent**.
+5. Do **not** add `Mail.Send` here. It is granted in step 3, scoped to one mailbox only.
+
+Note these values:
+
+- the Application (client) ID and the Directory (tenant) ID;
+- the Object ID under **Enterprise applications → Daily Notetaker**, which is not the one shown in App registrations;
+- the meeting organizer's Object ID under **Entra → Users**.
+
+## 2. Mailbox and meeting
+
+- Create a shared mailbox for sending, e.g. `daily-notes@yourdomain`.
+- In the recurring daily, open **Meeting options** and turn on automatic recording and transcription. The wording depends on the Teams version, e.g. "Record and transcribe automatically".
+- Copy the join link from the calendar invite: right-click "Join the meeting now" and choose Copy link. It must be copied exactly.
+
+## 3. Access policies
+
+```powershell
+.\setup-access-policies.ps1 -AppId <client-id> -ServicePrincipalObjectId <enterprise-app-object-id> `
+    -OrganizerUpn <organizer@domain> -SenderMailbox <daily-notes@domain> [-EnableTranscription]
+```
+
+Wait about 30 minutes for the changes to propagate.
+
+## 4. GitHub repository
+
+Use a **private** repository. Go to **Settings → Secrets and variables → Actions**.
+
+**Secrets**
+
+| Name | Value |
+|---|---|
+| `CLIENT_SECRET` | App client secret |
+| `GEMINI_API_KEY` | Gemini API key |
+
+**Variables**
+
+| Name | Required | Example / default |
+|---|---|---|
+| `TENANT_ID` | yes | Directory (tenant) ID |
+| `CLIENT_ID` | yes | Application (client) ID |
+| `ORGANIZER_ID` | yes | Organizer's Entra object ID |
+| `SENDER_UPN` | yes | `daily-notes@yourdomain` |
+| `MEETING_JOIN_URL` | yes, on first run | Join link from the invite |
+| `MEETING_ID` | no | Printed in the log on the first run; set it to skip the lookup |
+| `RECIPIENTS` | no | Comma-separated list. Default: organizer + invited attendees |
+| `GEMINI_MODEL` | no | `gemini-2.5-flash` |
+| `GEMINI_ENDPOINT` | no | `https://generativelanguage.googleapis.com/v1beta` |
+| `OUTPUT_LANGUAGE` | no | `Brazilian Portuguese` |
+| `LABELS_LANG` | no | `pt` or `en` |
+| `ATTACH_TRANSCRIPT` | no | `true` to attach the raw transcript as .txt |
+
+Adjust the `cron` in `.github/workflows/daily-recap.yml` to about 30-60 minutes after the daily ends. The cron is in UTC, and BRT = UTC-3.
+
+## 5. Test
+
+1. After a daily that was transcribed, go to **Actions → Daily meeting recap → Run workflow** with `dry_run` checked.
+2. Download the `recap-preview` artifact and open `recap_preview.html`.
+3. When it looks right, run it again with `dry_run` unchecked to send a real email. From then on the schedule takes over.
+
+## Troubleshooting
+
+- **403 on onlineMeetings/transcripts**: the access policy has not propagated yet, was not granted to the organizer, or admin consent is missing.
+- **"No online meeting matches"**: the join URL was altered when copied, or `ORGANIZER_ID` is not the meeting owner.
+- **"No transcript in the last 12h"**: transcription was not on, or the job ran too soon after the meeting. Transcripts can take a few minutes to become available.
+- **403 on sendMail**: check `Test-ServicePrincipalAuthorization` and that `SENDER_UPN` is exactly the scoped mailbox.
+- **401/403 from Gemini**: if the key comes from Vertex AI rather than Google AI Studio, set
+  `GEMINI_ENDPOINT` to `https://aiplatform.googleapis.com/v1/publishers/google`.
+
+## Privacy
+
+The Gemini free tier may use the content you send to improve Google's products. Keep that in mind for anything sensitive said during the daily, and tell the team that transcripts are processed this way (LGPD).
