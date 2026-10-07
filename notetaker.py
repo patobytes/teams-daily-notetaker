@@ -42,7 +42,7 @@ def env_bool(name: str, default: bool = False) -> bool:
 
 def http(method: str, url: str, *, retries: int = 4, **kwargs) -> requests.Response:
     """HTTP call with retry on throttling / transient errors. Never logs query strings (API keys)."""
-    kwargs.setdefault("timeout", 120)
+    kwargs.setdefault("timeout", 240)
     safe_url = url.split("?")[0]
     for attempt in range(1, retries + 1):
         resp = requests.request(method, url, **kwargs)
