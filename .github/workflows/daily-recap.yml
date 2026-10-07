@@ -3,8 +3,9 @@ name: Daily meeting recap
 on:
   schedule:
     # GitHub cron is UTC. Brazil has no DST, so BRT = UTC-3 all year.
-    # Daily ends around 09:30 BRT; this runs ~90 min later = 11:00 BRT = 14:00 UTC, Monday to Friday.
-    - cron: "0 14 * * 1-5"
+    # Daily ends around 09:30 BRT; this runs ~90 min later = ~11:00 BRT = 14:00 UTC, Monday to Friday.
+    # Offset a few minutes past the hour to avoid GitHub's top-of-hour scheduling congestion.
+    - cron: "7 14 * * 1-5"
   workflow_dispatch:
     inputs:
       dry_run:
