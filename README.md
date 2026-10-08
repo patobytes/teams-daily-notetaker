@@ -9,8 +9,16 @@ Teams transcript → Gemini → per-participant recap emailed to everyone, every
 3. **API permissions → Microsoft Graph → Application permissions**:
    - `OnlineMeetings.Read.All`
    - `OnlineMeetingTranscript.Read.All`
+   - `Sites.Selected`
 4. **Grant admin consent**.
 5. Do **not** add `Mail.Send` here. It is granted in step 3, scoped to one mailbox only.
+6. `Sites.Selected` only lets the app see sites it's explicitly granted on. Grant it write access
+   to the one SharePoint site holding the ATA folder:
+   ```
+   POST https://graph.microsoft.com/v1.0/sites/{siteId}/permissions
+   {"roles":["write"],"grantedToIdentities":[{"application":{"id":"<client-id>","displayName":"Daily Notetaker"}}]}
+   ```
+   This needs a signed-in admin (delegated `Sites.FullControl.All`), not the app's own credentials.
 
 Note these values:
 
@@ -60,6 +68,9 @@ Use a **private** repository. Go to **Settings → Secrets and variables → Act
 | `OUTPUT_LANGUAGE` | no | `Brazilian Portuguese` |
 | `LABELS_LANG` | no | `pt` or `en` |
 | `ATTACH_TRANSCRIPT` | no | `true` to attach the raw transcript as .txt |
+| `SHAREPOINT_SITE_ID` | yes | Graph site ID of the SharePoint site holding the ATA folder |
+| `SHAREPOINT_DRIVE_ID` | yes | Graph drive ID of the document library holding the ATA folder |
+| `ATA_FOLDER` | no | Folder name for the editable ATA docs. Default: `Daily ATA` |
 
 Adjust the `cron` in `.github/workflows/daily-recap.yml` to about 30-60 minutes after the daily ends. The cron is in UTC, and BRT = UTC-3.
 

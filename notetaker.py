@@ -15,10 +15,13 @@ import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import requests
+from docx import Document
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 HERE = Path(__file__).resolve().parent
@@ -98,6 +101,9 @@ class Graph:
     def post(self, path: str, payload: dict) -> requests.Response:
         return http("POST", GRAPH + path, headers={**self.headers, "Content-Type": "application/json"}, json=payload)
 
+    def put(self, path: str, data: bytes, content_type: str) -> requests.Response:
+        return http("PUT", GRAPH + path, headers={**self.headers, "Content-Type": content_type}, data=data)
+
 
 def get_meeting(g: Graph, organizer_id: str, meeting_id: str | None, join_url: str | None) -> dict:
     if meeting_id:
@@ -164,6 +170,66 @@ def send_mail(g: Graph, sender: str, recipients: list[str], subject: str, body_h
             "contentBytes": base64.b64encode(text.encode("utf-8")).decode("ascii"),
         }]
     g.post(f"/users/{sender}/sendMail", {"message": message, "saveToSentItems": True})
+
+
+# ----------------------------------------------------------------------------- ATA (SharePoint)
+
+def docx_section(doc: Document, label: str, values: list[str] | None, none_text: str) -> None:
+    values = [v.strip() for v in (values or []) if v and v.strip()]
+    doc.add_paragraph().add_run(label).bold = True
+    if not values:
+        p = doc.add_paragraph()
+        p.add_run(none_text).italic = True
+        return
+    for v in values:
+        doc.add_paragraph(v, style="List Bullet")
+
+
+def build_docx(notes: dict, date_str: str, L: dict) -> bytes:
+    """Editable Word version of the recap, for the SharePoint ATA (one per daily, co-edited by the team)."""
+    doc = Document()
+    doc.add_heading(L["title"].format(date=date_str), level=1)
+    if notes.get("summary"):
+        doc.add_paragraph(notes["summary"])
+
+    for p in notes.get("participants") or []:
+        doc.add_heading(p.get("name", "?"), level=2)
+        docx_section(doc, L["done"], p.get("done"), L["none"])
+        docx_section(doc, L["blockers"], p.get("blockers"), L["none"])
+        docx_section(doc, L["today"], p.get("today"), L["none"])
+        docx_section(doc, L["by_next"], p.get("by_next_daily"), L["none"])
+
+    decisions = [d for d in notes.get("team_decisions") or [] if d.strip()]
+    actions = [a for a in notes.get("action_items") or [] if (a.get("item") or "").strip()]
+    if decisions or actions:
+        doc.add_heading(L["team"], level=2)
+        if decisions:
+            docx_section(doc, L["decisions"], decisions, L["none"])
+        if actions:
+            rendered = []
+            for a in actions:
+                line = f'{a.get("owner", "?")}: {a["item"]}'
+                if (a.get("due") or "").strip():
+                    line += f' ({L["due"]}: {a["due"].strip()})'
+                rendered.append(line)
+            docx_section(doc, L["actions"], rendered, L["none"])
+
+    buf = BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def upload_ata(g: Graph, site_id: str, drive_id: str, folder: str, filename: str, content: bytes) -> str:
+    """Upload the ATA to the shared SharePoint folder and return an org-wide editable link."""
+    item_path = f"{quote(folder)}/{quote(filename)}"
+    g.put(
+        f"/sites/{site_id}/drives/{drive_id}/root:/{item_path}:/content",
+        content,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+    resp = g.post(f"/sites/{site_id}/drives/{drive_id}/root:/{item_path}:/createLink",
+                  {"type": "edit", "scope": "organization"})
+    return resp.json()["link"]["webUrl"]
 
 
 # ----------------------------------------------------------------------------- transcript parsing
@@ -283,6 +349,7 @@ LABELS = {
         "none": "Não mencionado",
         "footer": "Gerado automaticamente a partir da transcrição do Teams. Pode conter imprecisões; "
                   "em caso de dúvida, confirme com a pessoa.",
+        "ata_link": "Editar esta ata no SharePoint",
     },
     "en": {
         "subject": "Daily recap",
@@ -299,6 +366,7 @@ LABELS = {
         "none": "Not mentioned",
         "footer": "Generated automatically from the Teams transcript. It may contain mistakes; "
                   "if in doubt, check with the person.",
+        "ata_link": "Edit this ATA on SharePoint",
     },
 }
 
@@ -375,6 +443,9 @@ def main() -> int:
     prompt_file = Path(env("PROMPT_FILE", str(HERE / "prompt.md")))
     dry_run = env_bool("DRY_RUN")
     attach = env_bool("ATTACH_TRANSCRIPT")
+    site_id = env("SHAREPOINT_SITE_ID")
+    drive_id = env("SHAREPOINT_DRIVE_ID")
+    ata_folder = env("ATA_FOLDER", "Daily ATA")
 
     g = Graph(tenant_id, client_id, client_secret)
     meeting = get_meeting(g, organizer_id, meeting_id, join_url)
@@ -420,6 +491,14 @@ def main() -> int:
         Path("recap_preview.json").write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"DRY RUN: preview written, would send to {len(recipients)} recipient(s).")
         return 0
+
+    if not site_id or not drive_id:
+        sys.exit("ERROR: set SHAREPOINT_SITE_ID and SHAREPOINT_DRIVE_ID")
+    ata_filename = f"{date_str.replace('/', '-')}.docx"
+    ata_url = upload_ata(g, site_id, drive_id, ata_folder, ata_filename, build_docx(notes, date_str, labels))
+    print(f"ATA uploaded: {ata_url}")
+    body += (f'<p style="margin:16px 0 0;font-size:13px;">'
+             f'<a href="{html.escape(ata_url)}">{html.escape(labels["ata_link"])}</a></p>')
 
     attachment = (f"transcript-{date_str.replace('/', '-')}.txt", dialogue) if attach else None
     send_mail(g, sender, recipients, subject, body, attachment)

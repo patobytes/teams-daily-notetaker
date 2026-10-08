@@ -55,6 +55,9 @@ jobs:
           OUTPUT_LANGUAGE: ${{ vars.OUTPUT_LANGUAGE }}
           LABELS_LANG: ${{ vars.LABELS_LANG }}
           ATTACH_TRANSCRIPT: ${{ vars.ATTACH_TRANSCRIPT }}
+          SHAREPOINT_SITE_ID: ${{ vars.SHAREPOINT_SITE_ID }}
+          SHAREPOINT_DRIVE_ID: ${{ vars.SHAREPOINT_DRIVE_ID }}
+          ATA_FOLDER: ${{ vars.ATA_FOLDER }}
           # Run options
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
           LOOKBACK_HOURS: ${{ inputs.lookback_hours || '12' }}
