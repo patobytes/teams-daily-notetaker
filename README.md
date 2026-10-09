@@ -72,13 +72,30 @@ Use a **private** repository. Go to **Settings → Secrets and variables → Act
 | `SHAREPOINT_DRIVE_ID` | yes | Graph drive ID of the document library holding the ATA folder |
 | `ATA_FOLDER` | no | Folder name for the editable ATA docs. Default: `Daily ATA` |
 
-Adjust the `cron` in `.github/workflows/daily-recap.yml` to about 30-60 minutes after the daily ends. The cron is in UTC, and BRT = UTC-3.
+## 5. External trigger
 
-## 5. Test
+GitHub's own `schedule` trigger is not used (see above). Instead, point a free external cron
+service (e.g. cron-job.org, EasyCron) at the `workflow_dispatch` REST API:
+
+1. Create a **fine-grained GitHub personal access token**, scoped only to this repository, with
+   the "Actions: Read and write" repository permission. Nothing else. Do this yourself in
+   GitHub's UI (Settings → Developer settings → Fine-grained tokens) — keep the token private,
+   it is only pasted into the external scheduler's config, never into this repo or GitHub secrets.
+2. In the scheduler, configure an HTTP **POST** request:
+   - URL: `https://api.github.com/repos/patobytes/teams-daily-notetaker/actions/workflows/daily-recap.yml/dispatches`
+   - Headers: `Authorization: Bearer <your token>`, `Accept: application/vnd.github+json`,
+     `X-GitHub-Api-Version: 2022-11-28`
+   - Body: `{"ref":"main","inputs":{"dry_run":"false"}}`
+3. Schedule it to fire a few times in a window after the daily ends, e.g. 13:30, 14:00 and 14:30
+   UTC (10:30/11:00/11:30 BRT), Monday to Friday. Repeated firing is safe: the script checks
+   whether today's ATA already exists in SharePoint and skips (no duplicate email) if it does, so
+   only the first run that finds a ready transcript actually sends anything.
+
+## 6. Test
 
 1. After a daily that was transcribed, go to **Actions → Daily meeting recap → Run workflow** with `dry_run` checked.
 2. Download the `recap-preview` artifact and open `recap_preview.html`.
-3. When it looks right, run it again with `dry_run` unchecked to send a real email. From then on the schedule takes over.
+3. When it looks right, run it again with `dry_run` unchecked to send a real email. From then on the external scheduler (step 5) takes over.
 
 ## Troubleshooting
 

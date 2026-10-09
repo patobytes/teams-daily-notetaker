@@ -104,6 +104,14 @@ class Graph:
     def put(self, path: str, data: bytes, content_type: str) -> requests.Response:
         return http("PUT", GRAPH + path, headers={**self.headers, "Content-Type": content_type}, data=data)
 
+    def exists(self, path: str) -> bool:
+        resp = requests.get(GRAPH + path, headers=self.headers, timeout=240)
+        if resp.status_code == 404:
+            return False
+        if not resp.ok:
+            raise RuntimeError(f"GET {path} failed ({resp.status_code}): {resp.text[:800]}")
+        return True
+
 
 def get_meeting(g: Graph, organizer_id: str, meeting_id: str | None, join_url: str | None) -> dict:
     if meeting_id:
@@ -350,6 +358,7 @@ LABELS = {
         "footer": "Gerado automaticamente a partir da transcrição do Teams. Pode conter imprecisões; "
                   "em caso de dúvida, confirme com a pessoa.",
         "ata_link": "Editar esta ata no SharePoint",
+        "link_intro": "A ata desta daily está pronta e pode ser editada por todos no link abaixo.",
     },
     "en": {
         "subject": "Daily recap",
@@ -367,6 +376,7 @@ LABELS = {
         "footer": "Generated automatically from the Teams transcript. It may contain mistakes; "
                   "if in doubt, check with the person.",
         "ata_link": "Edit this ATA on SharePoint",
+        "link_intro": "This daily's ATA is ready and can be edited by everyone at the link below.",
     },
 }
 
@@ -423,6 +433,21 @@ def render_html(notes: dict, date_str: str, L: dict) -> str:
     return "\n".join(out)
 
 
+def render_link_email(date_str: str, ata_url: str, L: dict) -> str:
+    e = html.escape
+    font = "font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#222;"
+    return (
+        f'<div style="{font}max-width:720px;">'
+        f'<h2 style="margin:0 0 4px;">{e(L["title"].format(date=date_str))}</h2>'
+        f'<p style="margin:0 0 16px;color:#444;">{e(L["link_intro"])}</p>'
+        f'<p style="margin:0 0 16px;"><a href="{e(ata_url)}" '
+        f'style="display:inline-block;padding:10px 18px;background:#0b6e4f;color:#fff;'
+        f'border-radius:6px;text-decoration:none;">{e(L["ata_link"])}</a></p>'
+        f'<p style="margin:16px 0 0;font-size:12px;color:#999;">{e(L["footer"])}</p>'
+        f'</div>'
+    )
+
+
 # ----------------------------------------------------------------------------- main
 
 def main() -> int:
@@ -474,6 +499,14 @@ def main() -> int:
     date_str = parse_dt(transcripts[0]["createdDateTime"]).astimezone(tz).strftime("%d/%m/%Y")
     print(f"Transcript: {len(transcripts)} file(s), {len(turns)} turns, {len(speakers)} speakers, date {date_str}")
 
+    ata_filename = f"{date_str.replace('/', '-')}.docx"
+    if not dry_run:
+        if not site_id or not drive_id:
+            sys.exit("ERROR: set SHAREPOINT_SITE_ID and SHAREPOINT_DRIVE_ID")
+        if g.exists(f"/sites/{site_id}/drives/{drive_id}/root:/{quote(ata_folder)}/{quote(ata_filename)}"):
+            print(f"ATA for {date_str} already exists in SharePoint; already sent today. Skipping duplicate run.")
+            return 0
+
     notes = summarize(gemini_key, model, endpoint, prompt_file.read_text(encoding="utf-8"),
                       dialogue, date_str, speakers, language)
     print(f"Recap: {len(notes.get('participants') or [])} participant sections")
@@ -484,21 +517,17 @@ def main() -> int:
         sys.exit("ERROR: no recipients. Set RECIPIENTS or make sure the meeting has invited attendees.")
 
     subject = f"{labels['subject']} - {date_str}"
-    body = render_html(notes, date_str, labels)
 
     if dry_run:
-        Path("recap_preview.html").write_text(body, encoding="utf-8")
+        preview_body = render_html(notes, date_str, labels)
+        Path("recap_preview.html").write_text(preview_body, encoding="utf-8")
         Path("recap_preview.json").write_text(json.dumps(notes, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"DRY RUN: preview written, would send to {len(recipients)} recipient(s).")
         return 0
 
-    if not site_id or not drive_id:
-        sys.exit("ERROR: set SHAREPOINT_SITE_ID and SHAREPOINT_DRIVE_ID")
-    ata_filename = f"{date_str.replace('/', '-')}.docx"
     ata_url = upload_ata(g, site_id, drive_id, ata_folder, ata_filename, build_docx(notes, date_str, labels))
     print(f"ATA uploaded: {ata_url}")
-    body += (f'<p style="margin:16px 0 0;font-size:13px;">'
-             f'<a href="{html.escape(ata_url)}">{html.escape(labels["ata_link"])}</a></p>')
+    body = render_link_email(date_str, ata_url, labels)
 
     attachment = (f"transcript-{date_str.replace('/', '-')}.txt", dialogue) if attach else None
     send_mail(g, sender, recipients, subject, body, attachment)

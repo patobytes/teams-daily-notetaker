@@ -1,11 +1,9 @@
 name: Daily meeting recap
 
 on:
-  schedule:
-    # GitHub cron is UTC. Brazil has no DST, so BRT = UTC-3 all year.
-    # Daily ends around 09:30 BRT; this runs ~90 min later = ~11:00 BRT = 14:00 UTC, Monday to Friday.
-    # Offset a few minutes past the hour to avoid GitHub's top-of-hour scheduling congestion.
-    - cron: "7 14 * * 1-5"
+  # GitHub's own `schedule` trigger was unreliable here (observed 5-7.5h delays on every
+  # firing, regardless of cron time). Triggering is now done by an external scheduler calling
+  # the workflow_dispatch REST API instead. See README.md for the exact call and retry window.
   workflow_dispatch:
     inputs:
       dry_run:
