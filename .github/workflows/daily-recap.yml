@@ -39,7 +39,7 @@ jobs:
         env:
           # Secrets
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # Variables (Settings > Secrets and variables > Actions > Variables)
           TENANT_ID: ${{ vars.TENANT_ID }}
           CLIENT_ID: ${{ vars.CLIENT_ID }}
@@ -48,8 +48,7 @@ jobs:
           MEETING_ID: ${{ vars.MEETING_ID }}
           MEETING_JOIN_URL: ${{ vars.MEETING_JOIN_URL }}
           RECIPIENTS: ${{ vars.RECIPIENTS }}
-          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
-          GEMINI_ENDPOINT: ${{ vars.GEMINI_ENDPOINT }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
           OUTPUT_LANGUAGE: ${{ vars.OUTPUT_LANGUAGE }}
           LABELS_LANG: ${{ vars.LABELS_LANG }}
           ATTACH_TRANSCRIPT: ${{ vars.ATTACH_TRANSCRIPT }}
