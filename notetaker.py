@@ -2,7 +2,7 @@
 """
 Daily meeting notetaker
 
-Teams transcript (Microsoft Graph) -> structured recap (Claude) -> email to attendees (Graph sendMail).
+Teams transcript (Microsoft Graph) -> structured recap (Gemini) -> email to attendees (Graph sendMail).
 All configuration comes from environment variables; see README.md.
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ from docx import Document
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 HERE = Path(__file__).resolve().parent
-RETRY_STATUS = {429, 500, 502, 503, 504, 529}  # 529 is Claude's "overloaded" status
+RETRY_STATUS = {429, 500, 502, 503, 504}
 
 
 # ----------------------------------------------------------------------------- config
@@ -263,22 +263,19 @@ def vtt_to_turns(vtt: str) -> list[list[str]]:
     return turns
 
 
-# ----------------------------------------------------------------------------- claude
+# ----------------------------------------------------------------------------- gemini
 
-ANTHROPIC_ENDPOINT = "https://api.anthropic.com/v1/messages"
-ANTHROPIC_VERSION = "2023-06-01"
-
-STR_LIST = {"type": "array", "items": {"type": "string"}}
+STR_LIST = {"type": "ARRAY", "items": {"type": "STRING"}}
 RECAP_SCHEMA = {
-    "type": "object",
+    "type": "OBJECT",
     "properties": {
-        "summary": {"type": "string"},
+        "summary": {"type": "STRING"},
         "participants": {
-            "type": "array",
+            "type": "ARRAY",
             "items": {
-                "type": "object",
+                "type": "OBJECT",
                 "properties": {
-                    "name": {"type": "string"},
+                    "name": {"type": "STRING"},
                     "done": STR_LIST,
                     "blockers": STR_LIST,
                     "today": STR_LIST,
@@ -289,13 +286,13 @@ RECAP_SCHEMA = {
         },
         "team_decisions": STR_LIST,
         "action_items": {
-            "type": "array",
+            "type": "ARRAY",
             "items": {
-                "type": "object",
+                "type": "OBJECT",
                 "properties": {
-                    "owner": {"type": "string"},
-                    "item": {"type": "string"},
-                    "due": {"type": "string"},
+                    "owner": {"type": "STRING"},
+                    "item": {"type": "STRING"},
+                    "due": {"type": "STRING"},
                 },
                 "required": ["owner", "item"],
             },
@@ -305,8 +302,8 @@ RECAP_SCHEMA = {
 }
 
 
-def summarize(api_key: str, model: str, system_prompt: str, dialogue: str,
-              date_str: str, speakers: list[str], language: str) -> dict:
+def summarize_with_model(api_key: str, model: str, endpoint: str, system_prompt: str, dialogue: str,
+                          date_str: str, speakers: list[str], language: str) -> dict:
     user_text = (
         f"Meeting date: {date_str}\n"
         f"Output language: {language}\n"
@@ -316,33 +313,48 @@ def summarize(api_key: str, model: str, system_prompt: str, dialogue: str,
         f"<<<\n{dialogue}\n>>>"
     )
     body = {
-        "model": model,
-        "max_tokens": 4096,
-        "temperature": 0.2,
-        "system": system_prompt,
-        "messages": [{"role": "user", "content": user_text}],
-        "tools": [{
-            "name": "submit_recap",
-            "description": "Submit the structured daily recap extracted from the transcript.",
-            "input_schema": RECAP_SCHEMA,
-        }],
-        "tool_choice": {"type": "tool", "name": "submit_recap"},
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+        "generationConfig": {
+            "temperature": 0.2,
+            "responseMimeType": "application/json",
+            "responseSchema": RECAP_SCHEMA,
+        },
     }
     resp = http(
         "POST",
-        ANTHROPIC_ENDPOINT,
-        headers={
-            "x-api-key": api_key,
-            "anthropic-version": ANTHROPIC_VERSION,
-            "Content-Type": "application/json",
-        },
+        f"{endpoint.rstrip('/')}/models/{model}:generateContent",
+        params={"key": api_key},
+        headers={"Content-Type": "application/json"},
         json=body,
+        retries=2,  # fail fast per model; the outer loop moves on to the next one
     )
     data = resp.json()
-    tool_use = next((b for b in data.get("content") or [] if b.get("type") == "tool_use"), None)
-    if not tool_use:
-        raise RuntimeError(f"Claude returned no tool call (stop_reason={data.get('stop_reason')})")
-    return tool_use["input"]
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise RuntimeError(f"Gemini returned no candidates: {json.dumps(data.get('promptFeedback', data))[:500]}")
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    if not text:
+        raise RuntimeError(f"Gemini returned empty output (finishReason={candidates[0].get('finishReason')})")
+    return json.loads(text)
+
+
+def summarize(api_key: str, models: list[str], endpoint: str, system_prompt: str, dialogue: str,
+              date_str: str, speakers: list[str], language: str) -> dict:
+    """Try each model in order; a model that's overloaded or deprecated just gets skipped."""
+    errors = []
+    for model in models:
+        try:
+            notes = summarize_with_model(api_key, model, endpoint, system_prompt, dialogue,
+                                          date_str, speakers, language)
+            if model != models[0]:
+                print(f"  (used fallback model {model})")
+            return notes
+        except RuntimeError as e:
+            print(f"  {model} failed: {e}")
+            errors.append(f"{model}: {e}")
+    raise RuntimeError("All Gemini models failed:\n" + "\n".join(errors))
 
 
 # ----------------------------------------------------------------------------- email rendering
@@ -462,10 +474,11 @@ def main() -> int:
     client_secret = env("CLIENT_SECRET", required=True)
     organizer_id = env("ORGANIZER_ID", required=True)
     sender = env("SENDER_UPN", required=True)
-    claude_key = env("ANTHROPIC_API_KEY", required=True)
+    gemini_key = env("GEMINI_API_KEY", required=True)
     meeting_id = env("MEETING_ID")
     join_url = env("MEETING_JOIN_URL")
-    model = env("CLAUDE_MODEL", "claude-haiku-5-5")
+    models = [m.strip() for m in env("GEMINI_MODELS", "gemini-3.5-flash,gemini-3.8-flash,gemini-flash-latest").split(",") if m.strip()]
+    endpoint = env("GEMINI_ENDPOINT", "https://generativelanguage.googleapis.com/v1beta")
     language = env("OUTPUT_LANGUAGE", "Brazilian Portuguese")
     labels = LABELS.get(env("LABELS_LANG", "pt"), LABELS["en"])
     lookback = float(env("LOOKBACK_HOURS", "12"))
@@ -476,7 +489,7 @@ def main() -> int:
     site_id = env("SHAREPOINT_SITE_ID")
     drive_id = env("SHAREPOINT_DRIVE_ID")
     ata_folder = env("ATA_FOLDER", "Daily ATA")
-    dump_only = env_bool("DUMP_TRANSCRIPT_ONLY")  # temporary: bypass Claude, just export raw transcript
+    dump_only = env_bool("DUMP_TRANSCRIPT_ONLY")  # temporary: bypass the summarizer, just export raw transcript
 
     g = Graph(tenant_id, client_id, client_secret)
     meeting = get_meeting(g, organizer_id, meeting_id, join_url)
@@ -519,7 +532,7 @@ def main() -> int:
             print(f"ATA for {date_str} already exists in SharePoint; already sent today. Skipping duplicate run.")
             return 0
 
-    notes = summarize(claude_key, model, prompt_file.read_text(encoding="utf-8"),
+    notes = summarize(gemini_key, models, endpoint, prompt_file.read_text(encoding="utf-8"),
                       dialogue, date_str, speakers, language)
     print(f"Recap: {len(notes.get('participants') or [])} participant sections")
 

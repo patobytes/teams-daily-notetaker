@@ -1,6 +1,6 @@
 # Daily meeting notetaker
 
-Teams transcript → Claude → per-participant recap emailed to everyone, every weekday.
+Teams transcript → Gemini → per-participant recap emailed to everyone, every weekday.
 
 ## 1. Entra app registration
 
@@ -50,7 +50,7 @@ Use a **private** repository. Go to **Settings → Secrets and variables → Act
 | Name | Value |
 |---|---|
 | `CLIENT_SECRET` | App client secret |
-| `ANTHROPIC_API_KEY` | Claude API key |
+| `GEMINI_API_KEY` | Gemini API key |
 
 **Variables**
 
@@ -63,7 +63,8 @@ Use a **private** repository. Go to **Settings → Secrets and variables → Act
 | `MEETING_JOIN_URL` | yes, on first run | Join link from the invite |
 | `MEETING_ID` | no | Printed in the log on the first run; set it to skip the lookup |
 | `RECIPIENTS` | no | Comma-separated list. Default: organizer + invited attendees |
-| `CLAUDE_MODEL` | no | `claude-haiku-5-5` |
+| `GEMINI_MODELS` | no | `gemini-3.5-flash,gemini-3.8-flash,gemini-flash-latest` — tried in order, first one that works is used |
+| `GEMINI_ENDPOINT` | no | `https://generativelanguage.googleapis.com/v1beta` |
 | `OUTPUT_LANGUAGE` | no | `Brazilian Portuguese` |
 | `LABELS_LANG` | no | `pt` or `en` |
 | `ATTACH_TRANSCRIPT` | no | `true` to attach the raw transcript as .txt |
@@ -102,12 +103,11 @@ service (e.g. cron-job.org, EasyCron) at the `workflow_dispatch` REST API:
 - **"No online meeting matches"**: the join URL was altered when copied, or `ORGANIZER_ID` is not the meeting owner.
 - **"No transcript in the last 12h"**: transcription was not on, or the job ran too soon after the meeting. Transcripts can take a few minutes to become available.
 - **403 on sendMail**: check `Test-ServicePrincipalAuthorization` and that `SENDER_UPN` is exactly the scoped mailbox.
-- **401 from Claude**: `ANTHROPIC_API_KEY` is wrong, expired, or has no credit on the account.
-- **"Claude returned no tool call"**: usually `max_tokens` was too low for a long transcript and the
-  response got cut off mid-structure; raise the `max_tokens` value in `summarize()` if this recurs.
+- **"All Gemini models failed"**: every model in `GEMINI_MODELS` was overloaded, deprecated, or the
+  key/endpoint is wrong. Check the per-model error lines just above it in the log.
+- **401/403 from Gemini**: if the key comes from Vertex AI rather than Google AI Studio, set
+  `GEMINI_ENDPOINT` to `https://aiplatform.googleapis.com/v1/publishers/google`.
 
 ## Privacy
 
-Transcripts are sent to the Claude API (Anthropic's commercial API, which does not train on customer
-data by default) and to Microsoft Graph. Keep that in mind for anything sensitive said during the
-daily, and tell the team that transcripts are processed this way (LGPD).
+The Gemini free tier may use the content you send to improve Google's products. Keep that in mind for anything sensitive said during the daily, and tell the team that transcripts are processed this way (LGPD).

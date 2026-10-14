@@ -39,7 +39,7 @@ jobs:
         env:
           # Secrets
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Variables (Settings > Secrets and variables > Actions > Variables)
           TENANT_ID: ${{ vars.TENANT_ID }}
           CLIENT_ID: ${{ vars.CLIENT_ID }}
@@ -48,15 +48,16 @@ jobs:
           MEETING_ID: ${{ vars.MEETING_ID }}
           MEETING_JOIN_URL: ${{ vars.MEETING_JOIN_URL }}
           RECIPIENTS: ${{ vars.RECIPIENTS }}
-          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
+          GEMINI_ENDPOINT: ${{ vars.GEMINI_ENDPOINT }}
           OUTPUT_LANGUAGE: ${{ vars.OUTPUT_LANGUAGE }}
           LABELS_LANG: ${{ vars.LABELS_LANG }}
           ATTACH_TRANSCRIPT: ${{ vars.ATTACH_TRANSCRIPT }}
           SHAREPOINT_SITE_ID: ${{ vars.SHAREPOINT_SITE_ID }}
           SHAREPOINT_DRIVE_ID: ${{ vars.SHAREPOINT_DRIVE_ID }}
           ATA_FOLDER: ${{ vars.ATA_FOLDER }}
-          # Temporary: bypasses Claude entirely, just exports the raw transcript as an artifact.
-          # Added to rescue a recap while the Claude API workspace had no credits; remove once unused.
+          # Temporary: bypasses the summarizer entirely, just exports the raw transcript as an artifact.
+          # Added to rescue a recap mid-incident; remove once unused.
           DUMP_TRANSCRIPT_ONLY: ${{ vars.DUMP_TRANSCRIPT_ONLY }}
           # Run options
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
