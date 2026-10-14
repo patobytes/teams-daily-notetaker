@@ -55,6 +55,9 @@ jobs:
           SHAREPOINT_SITE_ID: ${{ vars.SHAREPOINT_SITE_ID }}
           SHAREPOINT_DRIVE_ID: ${{ vars.SHAREPOINT_DRIVE_ID }}
           ATA_FOLDER: ${{ vars.ATA_FOLDER }}
+          # Temporary: bypasses Claude entirely, just exports the raw transcript as an artifact.
+          # Added to rescue a recap while the Claude API workspace had no credits; remove once unused.
+          DUMP_TRANSCRIPT_ONLY: ${{ vars.DUMP_TRANSCRIPT_ONLY }}
           # Run options
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
           LOOKBACK_HOURS: ${{ inputs.lookback_hours || '12' }}
@@ -68,4 +71,12 @@ jobs:
           path: |
             recap_preview.html
             recap_preview.json
+          retention-days: 3
+
+      - name: Upload transcript dump
+        if: always() && hashFiles('transcript_dump.txt') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: transcript-dump
+          path: transcript_dump.txt
           retention-days: 3

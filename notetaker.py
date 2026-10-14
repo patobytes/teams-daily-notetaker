@@ -476,6 +476,7 @@ def main() -> int:
     site_id = env("SHAREPOINT_SITE_ID")
     drive_id = env("SHAREPOINT_DRIVE_ID")
     ata_folder = env("ATA_FOLDER", "Daily ATA")
+    dump_only = env_bool("DUMP_TRANSCRIPT_ONLY")  # temporary: bypass Claude, just export raw transcript
 
     g = Graph(tenant_id, client_id, client_secret)
     meeting = get_meeting(g, organizer_id, meeting_id, join_url)
@@ -503,6 +504,12 @@ def main() -> int:
     speakers = list(dict.fromkeys(s for s, _ in turns))
     date_str = parse_dt(transcripts[0]["createdDateTime"]).astimezone(tz).strftime("%d/%m/%Y")
     print(f"Transcript: {len(transcripts)} file(s), {len(turns)} turns, {len(speakers)} speakers, date {date_str}")
+
+    if dump_only:
+        Path("transcript_dump.txt").write_text(f"DATE: {date_str}\nSPEAKERS: {', '.join(speakers)}\n\n{dialogue}",
+                                                encoding="utf-8")
+        print("DUMP: wrote transcript_dump.txt")
+        return 0
 
     ata_filename = f"{date_str.replace('/', '-')}.docx"
     if not dry_run:
