@@ -376,7 +376,6 @@ LABELS = {
         "footer": "Gerado automaticamente a partir da transcrição do Teams. Pode conter imprecisões; "
                   "em caso de dúvida, confirme com a pessoa.",
         "ata_link": "Editar esta ata no SharePoint",
-        "link_intro": "A ata desta daily está pronta e pode ser editada por todos no link abaixo.",
     },
     "en": {
         "subject": "Daily recap",
@@ -394,7 +393,6 @@ LABELS = {
         "footer": "Generated automatically from the Teams transcript. It may contain mistakes; "
                   "if in doubt, check with the person.",
         "ata_link": "Edit this ATA on SharePoint",
-        "link_intro": "This daily's ATA is ready and can be edited by everyone at the link below.",
     },
 }
 
@@ -451,19 +449,12 @@ def render_html(notes: dict, date_str: str, L: dict) -> str:
     return "\n".join(out)
 
 
-def render_link_email(date_str: str, ata_url: str, L: dict) -> str:
+def render_edit_button(ata_url: str, L: dict) -> str:
     e = html.escape
-    font = "font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#222;"
-    return (
-        f'<div style="{font}max-width:720px;">'
-        f'<h2 style="margin:0 0 4px;">{e(L["title"].format(date=date_str))}</h2>'
-        f'<p style="margin:0 0 16px;color:#444;">{e(L["link_intro"])}</p>'
-        f'<p style="margin:0 0 16px;"><a href="{e(ata_url)}" '
-        f'style="display:inline-block;padding:10px 18px;background:#0b6e4f;color:#fff;'
-        f'border-radius:6px;text-decoration:none;">{e(L["ata_link"])}</a></p>'
-        f'<p style="margin:16px 0 0;font-size:12px;color:#999;">{e(L["footer"])}</p>'
-        f'</div>'
-    )
+    return (f'<p style="margin:16px 0 0;">'
+            f'<a href="{e(ata_url)}" '
+            f'style="display:inline-block;padding:10px 18px;background:#0b6e4f;color:#fff;'
+            f'border-radius:6px;text-decoration:none;">{e(L["ata_link"])}</a></p>')
 
 
 # ----------------------------------------------------------------------------- main
@@ -552,7 +543,7 @@ def main() -> int:
 
     ata_url = upload_ata(g, site_id, drive_id, ata_folder, ata_filename, build_docx(notes, date_str, labels))
     print(f"ATA uploaded: {ata_url}")
-    body = render_link_email(date_str, ata_url, labels)
+    body = render_html(notes, date_str, labels) + render_edit_button(ata_url, labels)
 
     attachment = (f"transcript-{date_str.replace('/', '-')}.txt", dialogue) if attach else None
     send_mail(g, sender, recipients, subject, body, attachment)
