@@ -1,6 +1,6 @@
 # Daily meeting notetaker
 
-Teams transcript → Gemini → per-participant recap emailed to everyone, every weekday.
+Teams transcript → Claude (Gemini as fallback) → per-participant recap emailed to everyone, every weekday.
 
 ## 1. Entra app registration
 
@@ -50,7 +50,8 @@ Use a **private** repository. Go to **Settings → Secrets and variables → Act
 | Name | Value |
 |---|---|
 | `CLIENT_SECRET` | App client secret |
-| `GEMINI_API_KEY` | Gemini API key |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Output of `claude setup-token` (uses your Claude Pro/Max plan, no API credits) |
+| `GEMINI_API_KEY` | Gemini API key (fallback; optional if Claude is set) |
 
 **Variables**
 
@@ -63,6 +64,9 @@ Use a **private** repository. Go to **Settings → Secrets and variables → Act
 | `MEETING_JOIN_URL` | yes, on first run | Join link from the invite |
 | `MEETING_ID` | no | Printed in the log on the first run; set it to skip the lookup |
 | `RECIPIENTS` | no | Comma-separated list. Default: organizer + invited attendees |
+| `SUMMARIZERS` | no | `claude,gemini` — providers tried in order; ones without credentials are skipped |
+| `CLAUDE_MODEL` | no | `sonnet` |
+| `CLAUDE_FALLBACK_MODELS` | no | `haiku` — used by the CLI if the main model is overloaded |
 | `GEMINI_MODELS` | no | `gemini-3.5-flash,gemini-3.8-flash,gemini-flash-latest` — tried in order, first one that works is used |
 | `GEMINI_ENDPOINT` | no | `https://generativelanguage.googleapis.com/v1beta` |
 | `OUTPUT_LANGUAGE` | no | `Brazilian Portuguese` |
@@ -103,11 +107,16 @@ service (e.g. cron-job.org, EasyCron) at the `workflow_dispatch` REST API:
 - **"No online meeting matches"**: the join URL was altered when copied, or `ORGANIZER_ID` is not the meeting owner.
 - **"No transcript in the last 12h"**: transcription was not on, or the job ran too soon after the meeting. Transcripts can take a few minutes to become available.
 - **403 on sendMail**: check `Test-ServicePrincipalAuthorization` and that `SENDER_UPN` is exactly the scoped mailbox.
-- **"All Gemini models failed"**: every model in `GEMINI_MODELS` was overloaded, deprecated, or the
-  key/endpoint is wrong. Check the per-model error lines just above it in the log.
+- **"All summarizers failed"**: Claude and every model in `GEMINI_MODELS` failed. Check the
+  per-provider error lines just above it in the log. Nothing is sent, so the next scheduler firing
+  retries automatically.
+- **401 from Claude**: `CLAUDE_CODE_OAUTH_TOKEN` expired or was revoked. Run `claude setup-token`
+  again and update the secret. A usage-limit error means the Pro plan's limit was hit that morning;
+  Gemini takes over for that run.
 - **401/403 from Gemini**: if the key comes from Vertex AI rather than Google AI Studio, set
   `GEMINI_ENDPOINT` to `https://aiplatform.googleapis.com/v1/publishers/google`.
 
 ## Privacy
 
-The Gemini free tier may use the content you send to improve Google's products. Keep that in mind for anything sensitive said during the daily, and tell the team that transcripts are processed this way (LGPD).
+Claude (Pro plan) follows the account's "Help improve Claude" privacy setting; turn it off so
+transcripts are not used for training. The Gemini free tier (fallback only) may use the content you send to improve Google's products. Keep that in mind for anything sensitive said during the daily, and tell the team that transcripts are processed this way (LGPD).

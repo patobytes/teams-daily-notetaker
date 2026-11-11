@@ -24,7 +24,7 @@ permissions:
 jobs:
   recap:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -35,10 +35,17 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # Claude Code CLI: the primary summarizer, authenticated with a Pro/Max subscription token.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install -g @anthropic-ai/claude-code
+
       - name: Build and send recap
         env:
           # Secrets
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # Variables (Settings > Secrets and variables > Actions > Variables)
           TENANT_ID: ${{ vars.TENANT_ID }}
@@ -48,6 +55,9 @@ jobs:
           MEETING_ID: ${{ vars.MEETING_ID }}
           MEETING_JOIN_URL: ${{ vars.MEETING_JOIN_URL }}
           RECIPIENTS: ${{ vars.RECIPIENTS }}
+          SUMMARIZERS: ${{ vars.SUMMARIZERS }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          CLAUDE_FALLBACK_MODELS: ${{ vars.CLAUDE_FALLBACK_MODELS }}
           GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}
           GEMINI_ENDPOINT: ${{ vars.GEMINI_ENDPOINT }}
           OUTPUT_LANGUAGE: ${{ vars.OUTPUT_LANGUAGE }}
